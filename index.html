@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bazar Live</title>
+  <!-- Tailwind via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: { brand: { 50: '#fff1f2', 100: '#ffe4e6', 500: '#e11d48', 600: '#be123c', 700: '#9f1239' } },
+          boxShadow: { soft: '0 10px 25px rgba(0,0,0,0.08)' }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Nice gradient background */
+    body { background: radial-gradient(1200px 600px at 100% 0,rgba(255,255,255,.6),transparent),
+                     radial-gradient(1200px 600px at 0 100%,rgba(255,240,245,.6),transparent),
+                     linear-gradient(135deg,#fff 0%,#f8fafc 35%,#fce7f3 100%); }
+    .glass { backdrop-filter: blur(10px); background: rgba(255,255,255,0.7); }
+    .line-clamp-2 { display:-webkit-box;  -webkit-box-orient: vertical; overflow:hidden; -webkit-line-clamp:2; }
+    .line-clamp-3 { display:-webkit-box;  -webkit-box-orient: vertical; overflow:hidden; -webkit-line-clamp:3; }
+    /* tiny thumbnails */
+    .thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 0.5rem; border:1px solid #e5e7eb; cursor: pointer; }
+    .thumb.active { outline: 2px solid #0ea5e9; }
+  </style>
+</head>
+<body class="min-h-screen text-slate-800">
+  <!-- App Shell -->
+  <header class="sticky top-0 z-30 bg-white/80 backdrop-blur border-b border-slate-100">
+    <div class="mx-auto max-w-6xl px-4 py-3 flex items-center gap-3">
+      <div class="flex items-center gap-2 font-bold text-xl"><span class="text-brand-600">🛍️ Bazar</span><span class="text-slate-900">Live</span></div>
+      <div class="ml-auto flex items-center gap-2" id="authBar">
+        <!-- Filled by JS depending on auth state -->
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl px-4 py-6">
+    <!-- Search & Actions -->
+    <section id="toolbar" class="mb-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+      <input id="searchInput" type="text" placeholder="Поиск по названию или описанию…" class="flex-1 rounded-xl border border-slate-200 px-4 py-2 shadow-soft focus:outline-none focus:ring-2 focus:ring-brand-500" />
+      <select id="sortSelect" class="rounded-xl border border-slate-200 px-4 py-2 shadow-soft">
+        <option value="new">Сначала новые</option>
+        <option value="cheap">Сначала дешёвые</option>
+        <option value="expensive">Сначала дорогие</option>
+      </select>
+      <button id="addBtn" class="rounded-xl bg-brand-600 text-white px-4 py-2 font-semibold shadow-soft hover:bg-brand-700 disabled:opacity-50">+ Новое объявление</button>
+    </section>
+
+    <!-- Grid of Ads -->
+    <section id="adsGrid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></section>
+
+    <!-- Empty state -->
+    <section id="emptyState" class="hidden text-center py-20 text-slate-500">
+      <div class="text-6xl mb-3">🔍</div>
+      <p class="max-w-md mx-auto">Объявлений пока нет. Нажмите «Новое объявление», чтобы добавить своё, или измените параметры поиска.</p>
+    </section>
+  </main>
+
+  <!-- Add/Edit Modal -->
+  <dialog id="adModal" class="w-full max-w-xl rounded-2xl p-0 border border-slate-200 shadow-2xl">
+    <form method="dialog" class="p-0">
+      <div class="p-4 border-b flex items-center justify-between">
+        <h3 id="modalTitle" class="text-lg font-semibold">Новое объявление</h3>
+        <button id="closeModal" class="px-3 py-1 rounded-lg hover:bg-slate-100">✕</button>
+      </div>
+      <div class="p-4 grid gap-3">
+        <input id="adTitle" class="rounded-xl border border-slate-200 px-4 py-2" placeholder="Название товара" />
+        <textarea id="adDesc" class="rounded-xl border border-slate-200 px-4 py-2" placeholder="Описание" rows="4"></textarea>
+        <div class="grid grid-cols-2 gap-3">
+          <input id="adPrice" type="number" min="0" step="1" class="rounded-xl border border-slate-200 px-4 py-2" placeholder="Цена" />
+          <!-- Currency selector added (USD / UZS / RUB) -->
+          <select id="adCurrency" class="rounded-xl border border-slate-200 px-4 py-2">
+            <option value="USD">USD $</option>
+            <option value="UZS">UZS сум</option>
+            <option value="RUB" selected>RUB ₽</option>
+          </select>
+        </div>
+        <input id="adLocation" class="rounded-xl border border-slate-200 px-4 py-2" placeholder="Город / место" />
+        <input id="adPhone" class="rounded-xl border border-slate-200 px-4 py-2" placeholder="Телефон для связи" />
+        <div class="grid gap-2">
+          <!-- Multiple photos -->
+          <input id="adImages" type="file" accept="image/*" multiple class="rounded-xl border border-slate-200 px-4 py-2" />
+          <img id="adPreview" class="hidden w-full h-56 object-cover rounded-xl border" alt="Предпросмотр" />
+          <div id="adThumbs" class="flex gap-2 flex-wrap"></div>
+          <div id="adFilesInfo" class="text-xs text-slate-500"></div>
+        </div>
+        <div id="modalActions" class="flex gap-2 justify-end pt-2">
+          <button id="saveAd" class="rounded-xl bg-brand-600 text-white px-4 py-2 font-semibold hover:bg-brand-700" value="default">Сохранить</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- View Dialog -->
+  <dialog id="viewDialog" class="w-full max-w-3xl rounded-2xl p-0 border border-slate-200 shadow-2xl">
+    <div class="p-0">
+      <div class="relative aspect-[4/3] bg-slate-100">
+        <img id="viewImg" class="absolute inset-0 w-full h-full object-cover" alt="Фото товара" />
+      </div>
+      <div class="p-4 grid gap-2">
+        <h3 id="viewTitle" class="text-xl font-semibold"></h3>
+        <div class="flex flex-wrap items-center gap-3 text-slate-600">
+          <span id="viewPrice" class="text-lg font-bold text-slate-900"></span>
+          <span id="viewLocation" class="inline-flex items-center gap-1 bg-slate-100 rounded-full px-3 py-1">📍<span></span></span>
+          <span id="viewWhen" class="text-sm"></span>
+        </div>
+        <div id="viewThumbs" class="flex gap-2 flex-wrap"></div>
+        <p id="viewDesc" class="text-slate-700"></p>
+        <div class="grid gap-2 mt-2">
+          <a id="viewPhone" class="inline-flex items-center justify-center rounded-xl bg-emerald-600 text-white px-4 py-2 font-semibold hover:bg-emerald-700" target="_blank">Позвонить / Написать</a>
+          <div id="ownerActions" class="hidden flex gap-2">
+            <button id="editAdBtn" class="rounded-xl bg-slate-800 text-white px-4 py-2">Редактировать</button>
+            <button id="deleteAdBtn" class="rounded-xl bg-red-600 text-white px-4 py-2">Удалить</button>
+          </div>
+        </div>
+        <div class="p-2 text-xs text-slate-500">Автор: <span id="viewUser"></span></div>
+        <div class="p-4 pt-0 text-right"><button id="closeView" class="px-3 py-1 rounded-lg hover:bg-slate-100">Закрыть</button></div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Firebase (modular SDK) -->
+  <script type="module">
+    // ==== 1) Firebase SDK imports (update to a recent version if needed) ====
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updateProfile } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+    import { getFirestore, collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, doc, updateDoc, deleteDoc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+    import { getStorage, ref as sRef, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js';
+
+    // ==== 2) Your Firebase configuration (use your keys) ====
+    const firebaseConfig = {
+      apiKey: "AIzaSyB7lkappg-4omdbOQ9xa-zgBH81Tq5mr4U",
+      authDomain: "bazarlive-732c1.firebaseapp.com",
+      projectId: "bazarlive-732c1",
+      storageBucket: "bazarlive-732c1.firebasestorage.app",
+      messagingSenderId: "67666176855",
+      appId: "1:67666176855:web:d8fc58628deaca3652ec12",
+      measurementId: "G-52LG496FQR"
+    };
+
+    // ==== 3) Init Firebase services ====
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
+
+    // ==== 4) UI Elements ====
+    const authBar = document.getElementById('authBar');
+    const addBtn = document.getElementById('addBtn');
+    const searchInput = document.getElementById('searchInput');
+    const sortSelect = document.getElementById('sortSelect');
+    const adsGrid = document.getElementById('adsGrid');
+    const emptyState = document.getElementById('emptyState');
+
+    // Modal elements
+    const adModal = document.getElementById('adModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const closeModal = document.getElementById('closeModal');
+    const adTitle = document.getElementById('adTitle');
+    const adDesc = document.getElementById('adDesc');
+    const adPrice = document.getElementById('adPrice');
+    const adCurrency = document.getElementById('adCurrency');
+    const adLocation = document.getElementById('adLocation');
+    const adPhone = document.getElementById('adPhone');
+    const adImages = document.getElementById('adImages');
+    const adPreview = document.getElementById('adPreview');
+    const adThumbs = document.getElementById('adThumbs');
+    const adFilesInfo = document.getElementById('adFilesInfo');
+    const saveAd = document.getElementById('saveAd');
+
+    // View dialog elements
+    const viewDialog = document.getElementById('viewDialog');
+    const viewImg = document.getElementById('viewImg');
+    const viewTitle = document.getElementById('viewTitle');
+    const viewPrice = document.getElementById('viewPrice');
+    const viewLocation = document.getElementById('viewLocation').querySelector('span');
+    const viewWhen = document.getElementById('viewWhen');
+    const viewDesc = document.getElementById('viewDesc');
+    const viewPhone = document.getElementById('viewPhone');
+    const viewUser = document.getElementById('viewUser');
+    const ownerActions = document.getElementById('ownerActions');
+    const editAdBtn = document.getElementById('editAdBtn');
+    const deleteAdBtn = document.getElementById('deleteAdBtn');
+    const closeView = document.getElementById('closeView');
+    const viewThumbs = document.getElementById('viewThumbs');
+
+    let currentUser = null;
+    let ads = [];          // local cache from Firestore
+    let editingAdId = null; // if set => edit mode
+
+    // ==== 5) Helpers ====
+    const symbols = { USD: '$', UZS: 'сум', RUB: '₽' };
+    const money = (n, c='RUB') => `${new Intl.NumberFormat('ru-RU').format(Number(n||0))} ${symbols[c]||c}`;
+    const whenText = (ts)=>{
+      if (!ts) return '';
+      const d = ts.toDate();
+      return d.toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+    };
+    const phoneHref = (p)=> p?.replace(/\s|\(|\)|-/g,'');
+
+    function resetModal(){
+      modalTitle.textContent = 'Новое объявление';
+      adTitle.value = '';
+      adDesc.value = '';
+      adPrice.value = '';
+      adCurrency.value = 'RUB';
+      adLocation.value = '';
+      adPhone.value = '';
+      adImages.value = '';
+      adPreview.src = '';
+      adPreview.classList.add('hidden');
+      adThumbs.innerHTML = '';
+      adFilesInfo.textContent = '';
+      editingAdId = null;
+    }
+
+    function renderThumbsFromFiles(fileList){
+      adThumbs.innerHTML = '';
+      const files = Array.from(fileList||[]).slice(0,10);
+      files.forEach((f, i)=>{
+        const img = document.createElement('img');
+        img.className = 'thumb' + (i===0?' active':'');
+        img.alt = 'Фото '+(i+1);
+        const r = new FileReader();
+        r.onload = e => img.src = e.target.result;
+        r.readAsDataURL(f);
+        img.onclick = ()=>{
+          document.querySelectorAll('#adThumbs .thumb').forEach(t=> t.classList.remove('active'));
+          img.classList.add('active');
+          adPreview.src = img.src;
+          adPreview.classList.remove('hidden');
+        };
+        adThumbs.appendChild(img);
+      });
+      adFilesInfo.textContent = files.length ? `Выбрано фото: ${files.length} (макс. 10)` : '';
+      if (files[0]){ // show first
+        const r0 = new FileReader();
+        r0.onload = e => { adPreview.src = e.target.result; adPreview.classList.remove('hidden'); };
+        r0.readAsDataURL(files[0]);
+      }
+    }
+
+    adImages.addEventListener('change', () => renderThumbsFromFiles(adImages.files));
+
+    // ==== 6) Auth UI ====
+    function renderAuthBar(){
+      if (!currentUser){
+        authBar.innerHTML = `
+          <form id="loginForm" class="flex items-center gap-2">
+            <input id="loginEmail" type="email" placeholder="Email" class="rounded-lg border px-3 py-1" required />
+            <input id="loginPass" type="password" placeholder="Пароль" class="rounded-lg border px-3 py-1" required />
+            <button class="rounded-lg bg-brand-600 text-white px-3 py-1 font-semibold">Войти</button>
+          </form>
+          <button id="showReg" class="rounded-lg px-3 py-1 hover:bg-slate-100">Регистрация</button>
+        `;
+        document.getElementById('loginForm').addEventListener('submit', async (e)=>{
+          e.preventDefault();
+          const email = document.getElementById('loginEmail').value.trim();
+          const pass = document.getElementById('loginPass').value.trim();
+          try { await signInWithEmailAndPassword(auth, email, pass); }
+          catch(err){ alert('Ошибка входа: ' + err.message); }
+        });
+        document.getElementById('showReg').onclick = () => showRegister();
+      } else {
+        authBar.innerHTML = `
+          <div class="text-sm text-slate-600 hidden sm:block">Привет, <b>${currentUser.displayName || currentUser.email}</b></div>
+          <button id="myAds" class="rounded-lg px-3 py-1 hover:bg-slate-100">Мои объявления</button>
+          <button id="logoutBtn" class="rounded-lg px-3 py-1 hover:bg-slate-100">Выйти</button>
+        `;
+        document.getElementById('logoutBtn').onclick = ()=> signOut(auth);
+        document.getElementById('myAds').onclick = ()=> {
+          searchInput.value = '@me';
+          renderGrid();
+        };
+      }
+    }
+
+    function showRegister(){
+      const cont = document.createElement('div');
+      cont.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4';
+      cont.innerHTML = `
+        <div class="w-full max-w-md rounded-2xl bg-white shadow-2xl">
+          <div class="p-4 border-b flex items-center justify-between">
+            <div class="font-semibold">Регистрация</div>
+            <button class="px-3 py-1 rounded-lg hover:bg-slate-100" id="closeReg">✕</button>
+          </div>
+          <div class="p-4 grid gap-3">
+            <input id="regName" placeholder="Имя" class="rounded-xl border px-4 py-2" />
+            <input id="regEmail" type="email" placeholder="Email" class="rounded-xl border px-4 py-2" />
+            <input id="regPass" type="password" placeholder="Пароль" class="rounded-xl border px-4 py-2" />
+            <button id="doReg" class="rounded-xl bg-brand-600 text-white px-4 py-2 font-semibold hover:bg-brand-700">Создать аккаунт</button>
+          </div>
+        </div>`;
+      document.body.appendChild(cont);
+      document.getElementById('closeReg').onclick = ()=> cont.remove();
+      document.getElementById('doReg').onclick = async ()=>{
+        const name = document.getElementById('regName').value.trim();
+        const email = document.getElementById('regEmail').value.trim();
+        const pass = document.getElementById('regPass').value.trim();
+        try {
+          const cred = await createUserWithEmailAndPassword(auth, email, pass);
+          if (name) { await updateProfile(cred.user, { displayName: name }); }
+          cont.remove();
+        } catch(err){ alert('Ошибка регистрации: ' + err.message); }
+      };
+    }
+
+    onAuthStateChanged(auth, (u)=>{ currentUser = u; renderAuthBar(); addBtn.disabled = !u; });
+
+    // ==== 7) Real-time Ads feed ====
+    const adsCol = collection(db, 'ads');
+    const adsQuery = query(adsCol, orderBy('createdAt', 'desc'));
+    onSnapshot(adsQuery, (snap)=>{
+      ads = snap.docs.map(d=> ({ id: d.id, ...d.data() }));
+      renderGrid();
+    });
+
+    // ==== 8) Render grid with search/sort ====
+    function filtered(){
+      let s = (searchInput.value||'').trim().toLowerCase();
+      let list = ads.slice();
+      if (s === '@me' && currentUser) list = list.filter(a=> a.userId === currentUser.uid);
+      else if (s) list = list.filter(a => (a.title||'').toLowerCase().includes(s) || (a.description||'').toLowerCase().includes(s));
+      const sort = sortSelect.value;
+      if (sort === 'cheap') list.sort((a,b)=> Number(a.price||0) - Number(b.price||0));
+      if (sort === 'expensive') list.sort((a,b)=> Number(b.price||0) - Number(a.price||0));
+      // NOTE: сортировка не учитывает разные валюты.
+      return list;
+    }
+
+    function firstImage(ad){
+      if (Array.isArray(ad.images) && ad.images.length) return ad.images[0];
+      return ad.imageUrl || '';
+    }
+
+    function renderGrid(){
+      const list = filtered();
+      adsGrid.innerHTML = '';
+      if (!list.length){ emptyState.classList.remove('hidden'); return; } else emptyState.classList.add('hidden');
+      list.forEach(ad=>{
+        const card = document.createElement('article');
+        card.className = 'glass rounded-2xl overflow-hidden border border-slate-200 shadow-soft hover:shadow-lg transition';
+        card.innerHTML = `
+          <div class="relative aspect-[4/3] bg-slate-100">
+            <img src="${firstImage(ad)}" alt="${ad.title||''}" class="absolute inset-0 w-full h-full object-cover" />
+          </div>
+          <div class="p-3 grid gap-2">
+            <h3 class="font-semibold line-clamp-2">${ad.title || ''}</h3>
+            <div class="flex items-center justify-between text-sm text-slate-600">
+              <span class="font-bold text-slate-900">${money(ad.price, ad.currency||'RUB')}</span>
+              <span class="inline-flex items-center gap-1">📍 ${ad.location || ''}</span>
+            </div>
+            <button class="mt-1 rounded-xl bg-slate-900 text-white px-3 py-2 text-sm">Подробнее</button>
+          </div>`;
+        card.querySelector('button').onclick = ()=> openView(ad.id);
+        adsGrid.appendChild(card);
+      });
+    }
+
+    searchInput.addEventListener('input', renderGrid);
+    sortSelect.addEventListener('change', renderGrid);
+
+    // ==== 9) Add/Edit Ad ====
+    addBtn.addEventListener('click', ()=>{
+      if (!currentUser){ alert('Сначала войдите.'); return; }
+      resetModal();
+      adModal.showModal();
+    });
+    closeModal.addEventListener('click', (e)=>{ e.preventDefault(); adModal.close(); });
+
+    async function uploadImages(files){
+      const arr = Array.from(files||[]).slice(0,10);
+      const urls = [];
+      for (let i=0;i<arr.length;i++){
+        const f = arr[i];
+        const key = `${Date.now()}_${i}_${f.name}`.replace(/\s+/g,'_');
+        const path = `ads/${currentUser.uid}/${key}`;
+        const ref = sRef(storage, path);
+        const snap = await uploadBytes(ref, f);
+        const url = await getDownloadURL(snap.ref);
+        urls.push(url);
+      }
+      return urls;
+    }
+
+    saveAd.addEventListener('click', async (e)=>{
+      e.preventDefault();
+      if (!currentUser){ alert('Сначала войдите.'); return; }
+      const title = adTitle.value.trim();
+      const description = adDesc.value.trim();
+      const price = Number(adPrice.value || 0);
+      const currency = adCurrency.value || 'RUB';
+      const location = adLocation.value.trim();
+      const phone = adPhone.value.trim();
+      if (!title || !description || !location || !phone){ alert('Заполните все поля.'); return; }
+      try{
+        // Блокируем кнопку и показываем индикатор
+        saveAd.disabled = true;
+        const originalText = saveAd.textContent;
+        saveAd.textContent = 'Загрузка...';
+
+        let newImages = [];
+        if (adImages.files && adImages.files.length){ newImages = await uploadImages(adImages.files); }
+        if (!editingAdId){
+          await addDoc(adsCol, { title, description, price, currency, location, phone, images: newImages, userId: currentUser.uid, userName: currentUser.displayName || currentUser.email, createdAt: serverTimestamp() });
+        } else {
+          const refDoc = doc(db, 'ads', editingAdId);
+          const patch = { title, description, price, currency, location, phone };
+          if (newImages.length){
+            // append to existing images (simple merge)
+            const snap = await getDoc(refDoc);
+            const old = snap.exists()? (snap.data().images||[]) : [];
+            patch.images = [...old, ...newImages];
+          }
+          await updateDoc(refDoc, patch);
+        }
+        adModal.close();
+      }catch(err){ alert('Ошибка сохранения: ' + err.message); }
+      finally {
+        saveAd.disabled = false;
+        saveAd.textContent = 'Сохранить';
+      }
+    });
+
+    // ==== 10) View Ad ====
+    function renderViewThumbs(imgs){
+      viewThumbs.innerHTML = '';
+      (imgs||[]).forEach((u, i)=>{
+        const t = document.createElement('img');
+        t.src = u; t.alt = 'Фото '+(i+1); t.className = 'thumb'+(i===0?' active':'');
+        t.onclick = ()=>{
+          document.querySelectorAll('#viewThumbs .thumb').forEach(x=> x.classList.remove('active'));
+          t.classList.add('active');
+          viewImg.src = u;
+        };
+        viewThumbs.appendChild(t);
+      });
+    }
+
+    async function openView(id){
+      const refDoc = doc(db, 'ads', id);
+      const snap = await getDoc(refDoc);
+      if (!snap.exists()) return;
+      const ad = { id: snap.id, ...snap.data() };
+      const imgs = Array.isArray(ad.images) && ad.images.length ? ad.images : (ad.imageUrl ? [ad.imageUrl] : []);
+      viewImg.src = imgs[0]||'';
+      renderViewThumbs(imgs);
+      viewTitle.textContent = ad.title || '';
+      viewPrice.textContent = money(ad.price, ad.currency||'RUB');
+      viewLocation.textContent = ad.location || '';
+      viewWhen.textContent = ad.createdAt ? whenText(ad.createdAt) : '';
+      viewDesc.textContent = ad.description || '';
+      viewPhone.href = `tel:${phoneHref(ad.phone)}`;
+      viewPhone.textContent = `Связаться: ${ad.phone}`;
+      viewUser.textContent = ad.userName || '—';
+
+      // owner controls
+      if (currentUser && ad.userId === currentUser.uid){
+        ownerActions.classList.remove('hidden');
+        editAdBtn.onclick = ()=>{
+          editingAdId = ad.id;
+          modalTitle.textContent = 'Редактировать объявление';
+          adTitle.value = ad.title||'';
+          adDesc.value = ad.description||'';
+          adPrice.value = ad.price||'';
+          adCurrency.value = ad.currency||'RUB';
+          adLocation.value = ad.location||'';
+          adPhone.value = ad.phone||'';
+          // show first existing image in preview + thumbs
+          adPreview.src = imgs[0]||'';
+          if (adPreview.src) adPreview.classList.remove('hidden');
+          adThumbs.innerHTML = '';
+          imgs.forEach((u,i)=>{
+            const t = document.createElement('img');
+            t.src = u; t.className = 'thumb'+(i===0?' active':'');
+            t.onclick = ()=>{ document.querySelectorAll('#adThumbs .thumb').forEach(x=> x.classList.remove('active')); t.classList.add('active'); adPreview.src=u; };
+            adThumbs.appendChild(t);
+          });
+          adFilesInfo.textContent = imgs.length? `Загружено фото: ${imgs.length} (вы можете добавить ещё, выбрав файлы)` : '';
+          viewDialog.close();
+          adModal.showModal();
+        };
+        deleteAdBtn.onclick = async ()=>{
+          if (confirm('Удалить объявление?')){
+            try { await deleteDoc(refDoc); viewDialog.close(); } catch(err){ alert('Ошибка удаления: '+err.message); }
+          }
+        };
+      } else {
+        ownerActions.classList.add('hidden');
+        editAdBtn.onclick = null; deleteAdBtn.onclick = null;
+      }
+
+      viewDialog.showModal();
+    }
+
+    closeView.addEventListener('click', ()=> viewDialog.close());
+
+    // ==== 11) PWA-ish finesse (optional) ====
+    // You can add a manifest/service worker later for offline caching if needed.
+  </script>
+</body>
+</html>
